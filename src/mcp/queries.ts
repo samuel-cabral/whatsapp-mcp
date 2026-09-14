@@ -1,4 +1,4 @@
-import { assessInbound, type InboundHealth } from "../shared/health.js";
+import { assessInbound, describePeerFailures, EMPTY_INBOUND_HEALTH, type InboundHealth } from "../shared/health.js";
 import type { DB } from "../shared/migrations.js";
 import type { ContactRow, SyncStatus, TranscriptionStatus } from "../shared/types.js";
 
@@ -421,6 +421,8 @@ export function getSyncStatus(db: DB, connected: boolean, health?: InboundHealth
     )
     .get() as any;
   const lastInboundAt = inb?.t ? Number(inb.t) : null; // sem linhas: undefined, vira null
+  // The MCP process has no live tracker; it still gets the silence verdict.
+  const live = health ?? EMPTY_INBOUND_HEALTH;
 
   return {
     connected,
@@ -434,13 +436,12 @@ export function getSyncStatus(db: DB, connected: boolean, health?: InboundHealth
     inbound: assessInbound({
       now: Math.floor(Date.now() / 1000),
       lastInboundMsgTs: lastInboundAt,
-      // The MCP process has no live tracker; it still gets the silence verdict.
-      health: health ?? {
-        decryptedLastHour: 0,
-        undecryptableLastHour: 0,
-        disconnectsLastHour: 0,
-        bufferingSinceMs: null,
-      },
+      health: live,
     }),
+    phoneSession: {
+      undecryptedReplies: live.peerUndecryptable,
+      since: live.peerUndecryptableSinceTs,
+      warning: describePeerFailures(live),
+    },
   };
 }

@@ -333,7 +333,8 @@ export async function createConnection(opts: {
 
       // Counting has to happen here, not in ingest: a message that failed to
       // decrypt never becomes a row, so the database can never tell us it arrived.
-      const tally = tallyUpsert(batch);
+      const me = sock.authState.creds.me;
+      const tally = tallyUpsert(batch, [me?.id, me?.lid].filter((j): j is string => !!j));
       healthTracker.recordUpsert(tally);
       if (tally.decrypted > 0) markInboundIngested(db);
       if (tally.failingJids.length) repairQueue.offer(tally.failingJids);

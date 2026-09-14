@@ -20,6 +20,40 @@ export interface InboundHealth {
   disconnectsLastHour: number;
   /** Since when the Baileys event buffer has been stuck, if it is. */
   bufferingSinceMs: number | null;
+  /**
+   * Replies from our own phone (fetchMessageHistory answers) we failed to decrypt,
+   * since the last one that worked. Not windowed: the Signal session with the phone
+   * does not heal on its own.
+   */
+  peerUndecryptable: number;
+  /** Epoch seconds of the first such failure in the current streak. */
+  peerUndecryptableSinceTs: number | null;
+}
+
+export const EMPTY_INBOUND_HEALTH: InboundHealth = {
+  decryptedLastHour: 0,
+  undecryptableLastHour: 0,
+  disconnectsLastHour: 0,
+  bufferingSinceMs: null,
+  peerUndecryptable: 0,
+  peerUndecryptableSinceTs: null,
+};
+
+/**
+ * One actionable line when the phone stopped answering us in a way we can read,
+ * null otherwise. Separate from assessInbound on purpose: inbound can be perfectly
+ * healthy (other people's sessions are fine) while backfill is dead, because the
+ * only session backfill needs is the one with our own phone.
+ */
+export function describePeerFailures(health: InboundHealth, tz?: string): string | null {
+  if (health.peerUndecryptable <= 0) return null;
+  const n = health.peerUndecryptable;
+  const since =
+    health.peerUndecryptableSinceTs === null ? "?" : hhmm(health.peerUndecryptableSinceTs, tz);
+  return (
+    `${n} resposta${n === 1 ? "" : "s"} do próprio aparelho não decifrada${n === 1 ? "" : "s"} ` +
+    `desde ${since}: sessão com o celular quebrada, backfill não vai funcionar até reparear.`
+  );
 }
 
 export interface InboundAssessment {

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   assessInbound,
   daytimeMinutesBetween,
+  describePeerFailures,
   type InboundHealth,
 } from "../src/shared/health.js";
 
@@ -11,6 +12,8 @@ const ok: InboundHealth = {
   undecryptableLastHour: 0,
   disconnectsLastHour: 1,
   bufferingSinceMs: null,
+  peerUndecryptable: 0,
+  peerUndecryptableSinceTs: null,
 };
 const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 
@@ -71,7 +74,7 @@ describe("assessInbound — sensibilidade (tem que pegar o apagão real)", () =>
   it("marca quebrado no estado exato em que o sistema estava", () => {
     const v = assessInbound({
       ...apagao,
-      health: { decryptedLastHour: 0, undecryptableLastHour: 67, disconnectsLastHour: 2, bufferingSinceMs: 50 * 60_000 },
+      health: { decryptedLastHour: 0, undecryptableLastHour: 67, disconnectsLastHour: 2, bufferingSinceMs: 50 * 60_000, peerUndecryptable: 0, peerUndecryptableSinceTs: null },
     });
     expect(v.verdict).toBe("quebrado");
   });
@@ -80,7 +83,7 @@ describe("assessInbound — sensibilidade (tem que pegar o apagão real)", () =>
     const v = assessInbound({
       now: at("2026-08-25T17:00:00Z"),
       lastInboundMsgTs: at("2026-08-25T16:20:49Z"), // só 40 min antes
-      health: { decryptedLastHour: 0, undecryptableLastHour: 25, disconnectsLastHour: 1, bufferingSinceMs: null },
+      health: { decryptedLastHour: 0, undecryptableLastHour: 25, disconnectsLastHour: 1, bufferingSinceMs: null, peerUndecryptable: 0, peerUndecryptableSinceTs: null },
       tz: TZ,
     });
     expect(v.verdict).toBe("quebrado");
@@ -93,7 +96,7 @@ describe("assessInbound — sensibilidade (tem que pegar o apagão real)", () =>
     const v = assessInbound({
       now: at("2026-08-27T15:42:00Z"),
       lastInboundMsgTs: at("2026-08-27T15:30:00Z"), // 12 min, silêncio irrelevante
-      health: { decryptedLastHour: 0, undecryptableLastHour: 0, disconnectsLastHour: 0, bufferingSinceMs: 5 * 60_000 },
+      health: { decryptedLastHour: 0, undecryptableLastHour: 0, disconnectsLastHour: 0, bufferingSinceMs: 5 * 60_000, peerUndecryptable: 0, peerUndecryptableSinceTs: null },
       tz: TZ,
     });
     expect(v.verdict).toBe("quebrado");
@@ -119,5 +122,39 @@ describe("assessInbound — sensibilidade (tem que pegar o apagão real)", () =>
       tz: TZ,
     });
     expect(v.verdict).toBe("suspeito");
+  });
+});
+
+describe("describePeerFailures — sessão com o celular", () => {
+  it("fica calado enquanto o celular responde", () => {
+    expect(describePeerFailures(ok, TZ)).toBeNull();
+  });
+
+  it("diz quantas, desde quando e o que fazer", () => {
+    const msg = describePeerFailures(
+      { ...ok, peerUndecryptable: 3, peerUndecryptableSinceTs: at("2026-08-27T17:05:00Z") },
+      TZ,
+    );
+    expect(msg).toBe(
+      "3 respostas do próprio aparelho não decifradas desde 2026-08-27 14:05: " +
+        "sessão com o celular quebrada, backfill não vai funcionar até reparear.",
+    );
+  });
+
+  it("concorda no singular", () => {
+    const msg = describePeerFailures({ ...ok, peerUndecryptable: 1, peerUndecryptableSinceTs: null }, TZ);
+    expect(msg).toMatch(/^1 resposta do próprio aparelho não decifrada desde \?:/);
+  });
+
+  it("não interfere no veredito de recebimento: inbound ok, backfill quebrado", () => {
+    const health = { ...ok, peerUndecryptable: 5, peerUndecryptableSinceTs: at("2026-08-27T17:05:00Z") };
+    const v = assessInbound({
+      now: at("2026-08-27T17:10:00Z"),
+      lastInboundMsgTs: at("2026-08-27T17:00:00Z"),
+      health,
+      tz: TZ,
+    });
+    expect(v.verdict).toBe("ok");
+    expect(describePeerFailures(health, TZ)).not.toBeNull();
   });
 });

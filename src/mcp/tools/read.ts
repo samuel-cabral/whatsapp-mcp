@@ -128,6 +128,9 @@ export function registerReadTools(server: McpServer, ctx: ToolContext): void {
       // Transcription goes last, and only when it has something to report. Never above
       // `recebendo:` — a top line that read like an all-clear for 47 hours is why that
       // ordering exists.
+      // The phone session is what backfill_chat runs on. A healthy `recebendo:` says
+      // nothing about it: other people's sessions can be fine while ours is dead.
+      const celular = s.phoneSession?.warning ? `\n⚠️ backfill: ${s.phoneSession.warning}` : "";
       const t = s.transcription;
       const nota =
         !t ? ""
@@ -140,6 +143,7 @@ export function registerReadTools(server: McpServer, ctx: ToolContext): void {
           `conectado: ${s.connected ? "sim" : "não"}\n` +
           `sync inicial: ${s.initialSyncDone ? "completo" : "em andamento"}\n` +
           `mensagens: ${s.messageCount}\nconversas: ${s.chatCount}` +
+          celular +
           nota,
       );
     },

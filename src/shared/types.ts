@@ -84,7 +84,21 @@ export interface SyncStatus {
   /** Wall clock of the last inbound write — diverges from lastInboundAt when a backlog drains. */
   lastInboundIngestAt: number | null;
   inbound: InboundAssessment;
+  /**
+   * Whether our own phone still answers us in a way we can read. Backfill depends
+   * on exactly this session and on nothing else, so it gets its own field.
+   */
+  phoneSession: PhoneSessionStatus;
   transcription: TranscriptionStatus;
+}
+
+export interface PhoneSessionStatus {
+  /** fetchMessageHistory replies from the phone we failed to decrypt, current streak. */
+  undecryptedReplies: number;
+  /** Epoch seconds of the first failure in the streak. */
+  since: number | null;
+  /** Ready to print; null while the session is fine. */
+  warning: string | null;
 }
 
 /** What whatsapp_status can say about the transcription subsystem. */

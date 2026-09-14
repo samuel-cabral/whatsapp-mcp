@@ -126,6 +126,25 @@ describe("getSyncStatus", () => {
     expect(s.chatCount).toBe(2);
   });
 
+  it("expõe a sessão com o celular a partir do health do daemon", () => {
+    const s = getSyncStatus(db, true, {
+      decryptedLastHour: 10,
+      undecryptableLastHour: 0,
+      disconnectsLastHour: 0,
+      bufferingSinceMs: null,
+      peerUndecryptable: 2,
+      peerUndecryptableSinceTs: 1_787_845_000,
+    });
+    expect(s.phoneSession.undecryptedReplies).toBe(2);
+    expect(s.phoneSession.since).toBe(1_787_845_000);
+    expect(s.phoneSession.warning).toMatch(/2 respostas do próprio aparelho não decifradas/);
+  });
+
+  it("sem health (processo MCP) a sessão com o celular fica neutra", () => {
+    const s = getSyncStatus(db, true);
+    expect(s.phoneSession).toEqual({ undecryptedReplies: 0, since: null, warning: null });
+  });
+
   it("reporta completo depois de marcado", () => {
     setMeta(db, "initial_sync_done", "1");
     expect(getSyncStatus(db, false).initialSyncDone).toBe(true);
