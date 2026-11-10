@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { basename, extname, isAbsolute } from "node:path";
+import { homedir } from "node:os";
+import { basename, extname, isAbsolute, sep } from "node:path";
 
 /** Teto do arquivo que dá para mandar como documento. O WhatsApp aceita até ~100 MB. */
 export const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
@@ -17,6 +18,46 @@ const MIME_BY_EXT: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
 };
+
+/**
+ * Pastas que nunca viram documento, relativas ao home (ou absolutas, como /etc).
+ * Conferido DEPOIS do realpath, então um symlink para dentro delas também é barrado.
+ * Arquivos ocultos (qualquer componente começando com ".") são barrados à parte.
+ */
+export const SENSITIVE_DIRS = [
+  ".whatsapp-mcp",
+  ".ssh",
+  ".gnupg",
+  ".aws",
+  ".config",
+  "Library/Keychains",
+  "Library/Application Support",
+  "/etc",
+];
+
+async function sensitiveRoots(): Promise<string[]> {
+  const home = homedir();
+  const roots: string[] = [];
+  for (const d of SENSITIVE_DIRS) {
+    const abs = isAbsolute(d) ? d : `${home}${sep}${d}`;
+    roots.push(abs);
+    // O próprio diretório pode ser um symlink (ex.: /etc é /private/etc no macOS).
+    try {
+      roots.push(await realpath(abs));
+    } catch {
+      /* não existe: o caminho literal já cobre */
+    }
+  }
+  return roots;
+}
+
+async function whySensitive(real: string): Promise<string | null> {
+  for (const root of await sensitiveRoots()) {
+    if (real === root || real.startsWith(root + sep)) return `fica em uma pasta protegida (${root})`;
+  }
+  if (real.split(sep).some((part) => part.startsWith("."))) return "é um arquivo oculto ou está dentro de uma pasta oculta";
+  return null;
+}
 
 export function mimetypeFor(fileName: string): string {
   return MIME_BY_EXT[extname(fileName).toLowerCase()] ?? "application/octet-stream";
@@ -47,6 +88,8 @@ export async function freezeDocument(
   } catch {
     return { ok: false, error: `arquivo não encontrado: ${path}` };
   }
+  const why = await whySensitive(real);
+  if (why) return { ok: false, error: `recusado: ${real} ${why}. Documentos sensíveis não são enviados.` };
   const st = await stat(real);
   if (!st.isFile()) return { ok: false, error: `não é um arquivo regular: ${path}` };
   if (st.size === 0) return { ok: false, error: `arquivo vazio: ${path}` };
@@ -56,9 +99,17 @@ export async function freezeDocument(
 
   const buf = await readFile(real);
   const name = fileName?.trim() || basename(real);
+  // O nome que o destinatário vê não pode se passar por outro tipo de arquivo; o
+  // mimetype sai do arquivo real, nunca do nome.
+  if (extname(name).toLowerCase() !== extname(real).toLowerCase()) {
+    return {
+      ok: false,
+      error: `a extensão de fileName (${extname(name) || "nenhuma"}) difere da do arquivo real (${extname(real) || "nenhuma"}): ${real}.`,
+    };
+  }
   return {
     ok: true,
-    doc: { path: real, fileName: name, mimetype: mimetypeFor(name), bytes: buf.length, sha256: sha256(buf) },
+    doc: { path: real, fileName: name, mimetype: mimetypeFor(real), bytes: buf.length, sha256: sha256(buf) },
   };
 }
 

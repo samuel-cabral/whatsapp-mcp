@@ -137,6 +137,7 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
           draftId: draft.id,
           jid: draft.jid,
           to: name ?? c.jid,
+          path: frozen.doc.path,
           fileName: frozen.doc.fileName,
           size: formatBytes(frozen.doc.bytes),
           bytes: frozen.doc.bytes,

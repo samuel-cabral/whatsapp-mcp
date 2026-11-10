@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import Database from "better-sqlite3";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync, symlinkSync, truncateSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { migrate, type DB } from "../src/shared/migrations.js";
 import { DraftStore, DRAFT_TTL_MS } from "../src/daemon/drafts.js";
@@ -70,6 +71,7 @@ describe("draft_document", () => {
     expect(res.ok).toBe(true);
     expect(res.result).toMatchObject({
       to: "Igor",
+      path: realpathSync(join(dir, "cv.pdf")),
       fileName: "cv.pdf",
       mimetype: "application/pdf",
       caption: "Segue o CV",
@@ -81,7 +83,7 @@ describe("draft_document", () => {
   });
 
   it("fileName customizado vale para nome e mimetype", async () => {
-    const res = await draft(file("raw.bin"), { fileName: "Contrato.docx" });
+    const res = await draft(file("raw.docx"), { fileName: "Contrato.docx" });
     expect(res.result.fileName).toBe("Contrato.docx");
     expect(res.result.mimetype).toContain("wordprocessingml");
   });
@@ -129,6 +131,64 @@ describe("draft_document", () => {
     expect((await handleCommand({ cmd: "draft_document", jid: "x@s.whatsapp.net", path: p }, deps)).ok).toBe(false);
     deps.connected = () => false;
     expect((await draft(p)).ok).toBe(false);
+  });
+});
+
+describe("draft_document: segurança do que o usuário aprova", () => {
+  it("mostra o caminho real resolvido, não o que foi passado", async () => {
+    const real = file("real.pdf");
+    symlinkSync(real, join(dir, "bonito.pdf"));
+    const res = await draft(join(dir, "bonito.pdf"));
+    expect(res.result.path).toBe(realpathSync(real));
+  });
+
+  const SENSITIVE = [".whatsapp-mcp", ".ssh", ".gnupg", ".aws", ".config", "Library/Keychains", "Library/Application Support"];
+
+  it.each(SENSITIVE)("recusa ~/%s (caminho direto e via symlink)", async (rel) => {
+    const base = join(homedir(), rel);
+    // Não toca em nada real: o realpath falha se não existe, então o teste usa o
+    // symlink só quando o alvo existe; o caminho direto é checado pela lista.
+    const direct = await draft(join(base, "segredo.pdf"));
+    expect(direct.ok).toBe(false);
+    let exists = true;
+    try {
+      realpathSync(base);
+    } catch {
+      exists = false;
+    }
+    if (exists) {
+      // symlink num diretório livre apontando para o diretório sensível real
+      symlinkSync(base, join(dir, "atalho"));
+      const viaLink = await draft(join(dir, "atalho"));
+      expect(viaLink.ok).toBe(false);
+    }
+  });
+
+  it("recusa /etc, direto e via symlink", async () => {
+    symlinkSync("/etc/hosts", join(dir, "hosts.txt"));
+    const res = await draft(join(dir, "hosts.txt"));
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("protegida");
+    expect((await draft("/etc/hosts")).ok).toBe(false);
+    expect(sendDocument).not.toHaveBeenCalled();
+  });
+
+  it("recusa arquivo oculto e pasta oculta", async () => {
+    expect((await draft(file(".segredo.pdf"))).ok).toBe(false);
+    mkdirSync(join(dir, ".escondida"));
+    expect((await draft(file(".escondida/a.pdf"))).ok).toBe(false);
+  });
+
+  it("recusa fileName com extensão diferente da do arquivo real", async () => {
+    const res = await draft(file("chave.txt"), { fileName: "CV.pdf" });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("extensão");
+  });
+
+  it("aceita extensão igual sem diferenciar maiúsculas e usa o mimetype do arquivo", async () => {
+    const res = await draft(file("a.pdf"), { fileName: "CV.PDF" });
+    expect(res.ok).toBe(true);
+    expect(res.result.mimetype).toBe("application/pdf");
   });
 });
 

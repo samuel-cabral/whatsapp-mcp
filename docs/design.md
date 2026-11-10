@@ -166,7 +166,7 @@ Portanto:
 - `draft_message(jid, text)` cria o rascunho **no daemon**, que o guarda e devolve
   `draft_id` mais o texto exato e o nome resolvido do destinatário
 - `draft_document(jid, path, caption?, fileName?)` faz o mesmo para um arquivo local: o
-  daemon valida (caminho absoluto, `realpath`, arquivo regular, até 100 MB) e **congela**
+  daemon valida (caminho absoluto, `realpath`, arquivo regular, até 100 MB; recusa pastas sensíveis, arquivos ocultos e `fileName` com extensão diferente da do arquivo), **mostra o caminho real no rascunho** e **congela**
   tamanho e sha256. No `confirm_send` ele recalcula; se o arquivo mudou ou sumiu, recusa
   sem enviar, e envia os bytes que acabou de verificar
 - `confirm_send(draft_id)` **não aceita texto algum**. O daemon envia o que ele guardou

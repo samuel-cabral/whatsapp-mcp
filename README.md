@@ -220,7 +220,7 @@ this repo, so a client that auto-approves tool calls will chain `draft_message`
 into `confirm_send` with no human in between. What this repo guarantees is that
 the text sent is the text it stored, and that a prompt injection cannot smuggle a
 different recipient or body into the confirmation. For documents the draft also
-freezes the file's size and sha256 (path resolved with `realpath`, regular files
+shows the resolved real path (realpath) next to the display name, refuses sensitive locations (`~/.whatsapp-mcp`, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config`, Keychains, Application Support, `/etc`, hidden files) and a `fileName` whose extension differs from the real file, and freezes the file's size and sha256 (path resolved with `realpath`, regular files
 only, 100 MB cap); if the file changed or vanished by `confirm_send`, nothing is sent. Drafts expire after 10 minutes
 and die with the daemon: it fails closed.
 

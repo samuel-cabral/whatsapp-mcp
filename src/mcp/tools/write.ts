@@ -42,7 +42,7 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
       if (!res.ok) return text(`Rascunho não criado: ${res.error}`);
       const r = res.result as any;
       return text(
-        `Rascunho de documento pronto (nada foi enviado).\n\nPara: ${r.to}\nArquivo: ${r.fileName}\n` +
+        `Rascunho de documento pronto (nada foi enviado).\n\nPara: ${r.to}\nCaminho: ${r.path}\nNome para o destinatário: ${r.fileName}\n` +
           `Tamanho: ${r.size}\nTipo: ${r.mimetype}\nLegenda: ${r.caption ? r.caption : "(sem legenda)"}\n\n` +
           `draftId: ${r.draftId}\nExpira em 10 minutos. Confirme com confirm_send para enviar.`,
       );
