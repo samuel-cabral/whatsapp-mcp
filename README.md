@@ -204,7 +204,8 @@ identical from the outside and lead to opposite conclusions.
 | `transcribe_audio` | write | transcribe one voice note by hand, or reprocess it |
 | `backfill_chat` | write | pull older history, 50 messages a page |
 | `draft_message` | write | prepare a message — **does not send** |
-| `confirm_send` | write | send a prepared draft — takes only a `draftId` |
+| `draft_document` | write | prepare a local file (PDF, docx...) with an optional caption — **does not send** |
+| `confirm_send` | write | send a prepared draft (text or document) — takes only a `draftId` |
 
 ## The two-step send
 
@@ -218,7 +219,9 @@ sent without you": the approval step itself lives in your MCP client's UI, not i
 this repo, so a client that auto-approves tool calls will chain `draft_message`
 into `confirm_send` with no human in between. What this repo guarantees is that
 the text sent is the text it stored, and that a prompt injection cannot smuggle a
-different recipient or body into the confirmation. Drafts expire after 10 minutes
+different recipient or body into the confirmation. For documents the draft also
+freezes the file's size and sha256 (path resolved with `realpath`, regular files
+only, 100 MB cap); if the file changed or vanished by `confirm_send`, nothing is sent. Drafts expire after 10 minutes
 and die with the daemon: it fails closed.
 
 ## Knowing when it stopped receiving

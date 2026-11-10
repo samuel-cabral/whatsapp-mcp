@@ -52,6 +52,28 @@ describe("tools de escrita", () => {
     expect(textOf(res)).toContain("D1");
   });
 
+  it("draft_document mostra destinatário, arquivo, tamanho, tipo e legenda, sem enviar", async () => {
+    send.mockImplementation(async (cmd: any) =>
+      cmd.cmd === "draft_document"
+        ? {
+            ok: true,
+            result: { draftId: "D2", jid: cmd.jid, to: "Igor", fileName: "cv.pdf", size: "1.5 KB", bytes: 1536, mimetype: "application/pdf", caption: "Segue o CV" },
+          }
+        : { ok: false, error: "?" },
+    );
+    const client = await connectClient();
+    const res = await client.callTool({
+      name: "draft_document",
+      arguments: { jid: IGOR, path: "/tmp/cv.pdf", caption: "Segue o CV" },
+    });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ cmd: "draft_document", jid: IGOR, path: "/tmp/cv.pdf", caption: "Segue o CV" }));
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ cmd: "confirm" }));
+    const t = textOf(res);
+    for (const piece of ["nada foi enviado", "Igor", "cv.pdf", "1.5 KB", "application/pdf", "Segue o CV", "D2"]) {
+      expect(t).toContain(piece);
+    }
+  });
+
   it("confirm_send manda só o draftId ao daemon", async () => {
     const client = await connectClient();
     await client.callTool({ name: "confirm_send", arguments: { draftId: "D1" } });

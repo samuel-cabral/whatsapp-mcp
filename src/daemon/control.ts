@@ -5,10 +5,16 @@ import { aliasesOf, getSyncStatus } from "../mcp/queries.js";
 import { setMeta } from "./ingest.js";
 import { MAX_BACKFILL_PAGES, type BackfillOutcome } from "../shared/backfill-limits.js";
 import type { DraftStore } from "./drafts.js";
+import { formatBytes, freezeDocument, verifyFrozen } from "./documents.js";
 import { resolveMsgId, saveDocument, saveImage, type DocumentFetcher, type ImageFetcher } from "./media.js";
 
 export interface Sender {
   sendText(jid: string, text: string): Promise<string>;
+  /** Recebe os bytes já verificados pelo confirm; não lê o disco. */
+  sendDocument(
+    jid: string,
+    doc: { buffer: Buffer; mimetype: string; fileName: string; caption?: string },
+  ): Promise<string>;
   fetchOlder(jid: string, pages: number): Promise<BackfillOutcome>;
   /** Optional so a transport without reactions still satisfies Sender. */
   sendReaction?(chatJid: string, key: ReactionKey, emoji: string): Promise<void>;
@@ -110,6 +116,35 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
         return done({ draftId: draft.id, jid: draft.jid, to: name ?? c.jid, text: draft.text });
       }
 
+      case "draft_document": {
+        if (typeof c.jid !== "string" || typeof c.path !== "string" || c.path.trim() === "") {
+          return fail("draft_document exige jid e path");
+        }
+        if (c.caption !== undefined && typeof c.caption !== "string") return fail("caption deve ser texto");
+        if (c.fileName !== undefined && typeof c.fileName !== "string") return fail("fileName deve ser texto");
+        if (!deps.connected()) {
+          return fail("WhatsApp desconectado — o rascunho não pôde ser criado. Verifique o daemon.");
+        }
+        const name = chatName(deps.db, c.jid);
+        if (name === undefined) {
+          return fail(`jid desconhecido: ${c.jid}. Use get_contact para achar o destinatário certo.`);
+        }
+        const frozen = await freezeDocument(c.path, c.fileName);
+        if (!frozen.ok) return fail(frozen.error);
+        const caption = typeof c.caption === "string" ? c.caption : "";
+        const draft = deps.drafts.createDocument(c.jid, frozen.doc, caption);
+        return done({
+          draftId: draft.id,
+          jid: draft.jid,
+          to: name ?? c.jid,
+          fileName: frozen.doc.fileName,
+          size: formatBytes(frozen.doc.bytes),
+          bytes: frozen.doc.bytes,
+          mimetype: frozen.doc.mimetype,
+          caption,
+        });
+      }
+
       case "confirm": {
         if (typeof c.draftId !== "string") return fail("confirm exige draftId");
         // Check the connection BEFORE consuming the draft. take() is destructive, so
@@ -118,7 +153,19 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
         if (!deps.connected()) return fail("WhatsApp desconectado — nada foi enviado.");
         const draft = deps.drafts.take(c.draftId);
         if (!draft) {
-          return fail("rascunho inexistente, já enviado ou vencido (10 min). Redija de novo com draft_message.");
+          return fail("rascunho inexistente, já enviado ou vencido (10 min). Redija de novo com draft_message ou draft_document.");
+        }
+        if (draft.document) {
+          // Recalcula na hora do envio: o arquivo pode ter mudado desde o rascunho.
+          const checked = await verifyFrozen(draft.document);
+          if (!checked.ok) return fail(checked.error);
+          const docId = await deps.sender.sendDocument(draft.jid, {
+            buffer: checked.buffer,
+            mimetype: draft.document.mimetype,
+            fileName: draft.document.fileName,
+            caption: draft.text || undefined,
+          });
+          return done({ sent: true, msgId: docId, jid: draft.jid });
         }
         const msgId = await deps.sender.sendText(draft.jid, draft.text);
         return done({ sent: true, msgId, jid: draft.jid });

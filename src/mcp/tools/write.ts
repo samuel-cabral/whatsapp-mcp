@@ -22,11 +22,38 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
     },
   );
 
+  server.tool(
+    "draft_document",
+    "Prepara o envio de um documento (PDF, docx...) de um arquivo local. NÃO envia. Devolve destinatário, arquivo, tamanho, tipo, legenda e um draftId; mostre tudo ao usuário e só chame confirm_send depois que ele aprovar.",
+    {
+      jid: z.string(),
+      path: z.string().min(1).describe("caminho absoluto do arquivo local"),
+      caption: z.string().optional(),
+      fileName: z.string().optional().describe("nome exibido no WhatsApp; padrão é o nome do arquivo"),
+    },
+    async (args) => {
+      const res = await ctx.client.send({
+        cmd: "draft_document",
+        jid: args.jid,
+        path: args.path,
+        caption: args.caption,
+        fileName: args.fileName,
+      });
+      if (!res.ok) return text(`Rascunho não criado: ${res.error}`);
+      const r = res.result as any;
+      return text(
+        `Rascunho de documento pronto (nada foi enviado).\n\nPara: ${r.to}\nArquivo: ${r.fileName}\n` +
+          `Tamanho: ${r.size}\nTipo: ${r.mimetype}\nLegenda: ${r.caption ? r.caption : "(sem legenda)"}\n\n` +
+          `draftId: ${r.draftId}\nExpira em 10 minutos. Confirme com confirm_send para enviar.`,
+      );
+    },
+  );
+
   // Deliberately no text parameter: the daemon sends what it stored, so the
   // model cannot supply message content at send time.
   server.tool(
     "confirm_send",
-    "Envia um rascunho criado por draft_message. Só depois de o usuário ter visto o texto e aprovado.",
+    "Envia um rascunho criado por draft_message ou draft_document. Só depois de o usuário ter visto o texto e aprovado.",
     { draftId: z.string() },
     async ({ draftId }) => {
       const res = await ctx.client.send({ cmd: "confirm", draftId });

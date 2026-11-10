@@ -376,6 +376,20 @@ export async function createConnection(opts: {
       });
     },
 
+    async sendDocument(
+      jid: string,
+      doc: { buffer: Buffer; mimetype: string; fileName: string; caption?: string },
+    ): Promise<string> {
+      const sent = await sock.sendMessage(jid, {
+        document: doc.buffer,
+        mimetype: doc.mimetype,
+        fileName: doc.fileName,
+        caption: doc.caption,
+      });
+      if (sent) ingestMessages(db, [sent]);
+      return sent?.key?.id ?? "";
+    },
+
     /**
      * Downloads one voice note from its stored descriptor.
      *

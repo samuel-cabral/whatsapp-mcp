@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
+import type { FrozenDocument } from "./documents.js";
 
 export const DRAFT_TTL_MS = 600_000; // 10 minutes
 
 export interface Draft {
   id: string;
   jid: string;
+  /** Texto da mensagem; num rascunho de documento é a legenda (pode ser vazia). */
   text: string;
+  /** Presente só em rascunho de documento: o arquivo congelado. */
+  document?: FrozenDocument;
   createdAt: number;
 }
 
@@ -23,6 +27,12 @@ export class DraftStore {
 
   create(jid: string, text: string): Draft {
     const draft: Draft = { id: randomUUID(), jid, text, createdAt: this.now() };
+    this.drafts.set(draft.id, draft);
+    return draft;
+  }
+
+  createDocument(jid: string, document: FrozenDocument, caption: string): Draft {
+    const draft: Draft = { id: randomUUID(), jid, text: caption, document, createdAt: this.now() };
     this.drafts.set(draft.id, draft);
     return draft;
   }

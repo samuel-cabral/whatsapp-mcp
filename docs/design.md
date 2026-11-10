@@ -165,6 +165,10 @@ Portanto:
 
 - `draft_message(jid, text)` cria o rascunho **no daemon**, que o guarda e devolve
   `draft_id` mais o texto exato e o nome resolvido do destinatário
+- `draft_document(jid, path, caption?, fileName?)` faz o mesmo para um arquivo local: o
+  daemon valida (caminho absoluto, `realpath`, arquivo regular, até 100 MB) e **congela**
+  tamanho e sha256. No `confirm_send` ele recalcula; se o arquivo mudou ou sumiu, recusa
+  sem enviar, e envia os bytes que acabou de verificar
 - `confirm_send(draft_id)` **não aceita texto algum**. O daemon envia o que ele guardou
 
 O modelo nunca controla o conteúdo e a confirmação ao mesmo tempo. O pior caso de uma
@@ -183,7 +187,8 @@ Rascunho expira em 10 minutos e não sobrevive a reinício do daemon — falha f
 | `backfill_chat` | escrita | pede histórico mais antigo ao daemon |
 | `transcribe_audio` | escrita | transcreve um áudio específico, ou reprocessa com `force` |
 | `draft_message` | escrita | cria rascunho no daemon; **não envia** |
-| `confirm_send` | escrita | envia; aceita apenas `draft_id` |
+| `draft_document` | escrita | rascunho de documento (arquivo local + legenda); **não envia** |
+| `confirm_send` | escrita | envia texto ou documento; aceita apenas `draft_id` |
 
 Toda tool de leitura inclui no resultado o estado do sync quando ele está incompleto.
 Sem isso, uma busca durante o sync inicial devolve pouco e é indistinguível de bug.
