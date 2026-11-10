@@ -224,6 +224,16 @@ shows the resolved real path (realpath) next to the display name, refuses sensit
 only, 100 MB cap); if the file changed or vanished by `confirm_send`, nothing is sent. Drafts expire after 10 minutes
 and die with the daemon: it fails closed.
 
+**Recipients with no conversation yet.** `draft_message` and `draft_document` also accept
+a person you have never chatted 1:1 (only seen in groups, say): a known contact's
+`@s.whatsapp.net` or `@lid` jid, or a bare phone number with country code
+(`5585982117065`, `+55 85 98211-7065` or with `@s.whatsapp.net`). Before accepting it the
+daemon asks WhatsApp (`onWhatsApp`) whether the number exists and uses the jid WhatsApp
+returns; no such number, no answer or a disconnected WhatsApp means no draft. The draft
+says so, with name (if any) and full number: `Para: Jaelyson M. (+55 85 9710-6819), sem
+conversa anterior`. Unknown groups are still refused, and `confirm_send` still takes only
+the `draftId`. Once sent, the message and the conversation are stored like any other.
+
 ## Knowing when it stopped receiving
 
 This daemon once went 47 hours without receiving a single message while its status

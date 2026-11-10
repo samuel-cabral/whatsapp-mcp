@@ -169,6 +169,13 @@ Portanto:
   daemon valida (caminho absoluto, `realpath`, arquivo regular, até 100 MB; recusa pastas sensíveis, arquivos ocultos e `fileName` com extensão diferente da do arquivo), **mostra o caminho real no rascunho** e **congela**
   tamanho e sha256. No `confirm_send` ele recalcula; se o arquivo mudou ou sumiu, recusa
   sem enviar, e envia os bytes que acabou de verificar
+- Destinatário **sem conversa no banco**: vale para pessoa (`@s.whatsapp.net` ou `@lid`
+  com número conhecido no mapa de contatos/lid) ou número puro com DDI, nunca grupo. O
+  daemon confere com `onWhatsApp` (e usa o jid que o WhatsApp devolve) antes de criar o
+  rascunho; número inexistente, consulta sem resposta ou WhatsApp desconectado recusam. O
+  rascunho avisa `sem conversa anterior` e mostra nome e número completo. Grupo
+  desconhecido continua recusado. Depois do envio, a mensagem e a conversa entram no banco
+  como em qualquer envio (`src/daemon/recipient.ts`)
 - `confirm_send(draft_id)` **não aceita texto algum**. O daemon envia o que ele guardou
 
 O modelo nunca controla o conteúdo e a confirmação ao mesmo tempo. O pior caso de uma

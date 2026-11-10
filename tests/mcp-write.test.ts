@@ -52,6 +52,18 @@ describe("tools de escrita", () => {
     expect(textOf(res)).toContain("D1");
   });
 
+  it("draft_message de primeiro contato mostra o aviso e o número", async () => {
+    send.mockImplementation(async (cmd: any) =>
+      cmd.cmd === "draft"
+        ? { ok: true, result: { draftId: "D3", jid: cmd.jid, to: "Jaelyson M. (+55 85 9710-6819), sem conversa anterior", firstContact: true, text: cmd.text } }
+        : { ok: true, result: {} },
+    );
+    const client = await connectClient();
+    const out = textOf(await client.callTool({ name: "draft_message", arguments: { jid: "558597106819", text: "oi" } }));
+    expect(out).toContain("Para: Jaelyson M. (+55 85 9710-6819), sem conversa anterior");
+    expect(out).toContain("primeira mensagem para essa pessoa");
+  });
+
   it("draft_document mostra destinatário, arquivo, tamanho, tipo e legenda, sem enviar", async () => {
     send.mockImplementation(async (cmd: any) =>
       cmd.cmd === "draft_document"

@@ -361,6 +361,13 @@ export async function createConnection(opts: {
     isConnected: () => connected,
     health: () => healthTracker.snapshot(),
 
+    async onWhatsApp(phone: string) {
+      if (!connected) return undefined;
+      const res = await sock.onWhatsApp(phone);
+      const hit = res?.[0];
+      return hit ? { jid: hit.jid, exists: hit.exists } : undefined;
+    },
+
     async sendText(jid: string, text: string): Promise<string> {
       const sent = await sock.sendMessage(jid, { text });
       if (sent) ingestMessages(db, [sent]);

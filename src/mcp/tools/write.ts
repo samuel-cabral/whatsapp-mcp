@@ -4,6 +4,10 @@ import { z } from "zod";
 import type { ToolContext } from "./read.js";
 import { MAX_BACKFILL_PAGES, PAGE_SIZE } from "../../shared/backfill-limits.js";
 
+/** Sem conversa anterior, o usuário precisa ver isso antes de aprovar: é a primeira mensagem. */
+const FIRST_CONTACT = (r: { firstContact?: boolean }) =>
+  r.firstContact ? "ATENÇÃO: primeira mensagem para essa pessoa (sem conversa anterior). Confira nome e número.\n\n" : "";
+
 const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
 
 export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
@@ -17,7 +21,7 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
       const r = res.result as any;
       return text(
         `Rascunho pronto (nada foi enviado).\n\nPara: ${r.to}\nTexto:\n${r.text}\n\n` +
-          `draftId: ${r.draftId}\nExpira em 10 minutos. Confirme com confirm_send para enviar.`,
+          `${FIRST_CONTACT(r)}draftId: ${r.draftId}\nExpira em 10 minutos. Confirme com confirm_send para enviar.`,
       );
     },
   );
@@ -44,7 +48,7 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
       return text(
         `Rascunho de documento pronto (nada foi enviado).\n\nPara: ${r.to}\nCaminho: ${r.path}\nNome para o destinatário: ${r.fileName}\n` +
           `Tamanho: ${r.size}\nTipo: ${r.mimetype}\nLegenda: ${r.caption ? r.caption : "(sem legenda)"}\n\n` +
-          `draftId: ${r.draftId}\nExpira em 10 minutos. Confirme com confirm_send para enviar.`,
+          `${FIRST_CONTACT(r)}draftId: ${r.draftId}\nExpira em 10 minutos. Confirme com confirm_send para enviar.`,
       );
     },
   );

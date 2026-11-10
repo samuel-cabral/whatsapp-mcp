@@ -1,7 +1,8 @@
 import type { InboundHealth } from "../shared/health.js";
 import type { DB } from "../shared/migrations.js";
 import type { ControlResponse } from "../shared/types.js";
-import { aliasesOf, getSyncStatus } from "../mcp/queries.js";
+import { getSyncStatus } from "../mcp/queries.js";
+import { resolveRecipient, type NumberLookup } from "./recipient.js";
 import { setMeta } from "./ingest.js";
 import { MAX_BACKFILL_PAGES, type BackfillOutcome } from "../shared/backfill-limits.js";
 import type { DraftStore } from "./drafts.js";
@@ -18,6 +19,8 @@ export interface Sender {
   fetchOlder(jid: string, pages: number): Promise<BackfillOutcome>;
   /** Optional so a transport without reactions still satisfies Sender. */
   sendReaction?(chatJid: string, key: ReactionKey, emoji: string): Promise<void>;
+  /** Pergunta ao WhatsApp se o número existe (onWhatsApp). Só para destinatário sem conversa. */
+  onWhatsApp?: NumberLookup;
 }
 
 /** What WhatsApp needs to know to attach a reaction to one specific message. */
@@ -68,21 +71,13 @@ export interface ControlDeps {
 const fail = (error: string): ControlResponse => ({ ok: false, error });
 const done = (result: unknown): ControlResponse => ({ ok: true, result });
 
-function chatName(db: DB, jid: string): string | null | undefined {
-  // get_contact hands out the phone-number jid, but the chat may be filed under the
-  // person's lid. Accept any alias, and prefer the row that actually has a name.
-  const aliases = JSON.stringify(aliasesOf(db, jid));
-  const row = db
-    .prepare(`
-      SELECT COALESCE(c.name, ct.name, ct.push_name) AS name
-        FROM chats c
-        LEFT JOIN contacts ct ON ct.jid = c.jid
-       WHERE c.jid IN (SELECT value FROM json_each(?))
-       ORDER BY (COALESCE(c.name, ct.name, ct.push_name) IS NOT NULL) DESC
-       LIMIT 1
-    `)
-    .get(aliases) as { name: string | null } | undefined;
-  return row ? row.name : undefined;
+/**
+ * O envio real já grava a mensagem e a conversa (ingestMessages no sender). Isto cobre o
+ * caso em que o sendMessage não devolve a mensagem: a conversa existe de qualquer jeito, e
+ * o próximo rascunho para essa pessoa segue o caminho normal, sem o aviso de primeiro contato.
+ */
+function ensureChat(db: DB, jid: string): void {
+  db.prepare("INSERT OR IGNORE INTO chats (jid, is_group) VALUES (?, 0)").run(jid);
 }
 
 /**
@@ -108,12 +103,10 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
         if (!deps.connected()) {
           return fail("WhatsApp desconectado — o rascunho não pôde ser criado. Verifique o daemon.");
         }
-        const name = chatName(deps.db, c.jid);
-        if (name === undefined) {
-          return fail(`jid desconhecido: ${c.jid}. Use get_contact para achar o destinatário certo.`);
-        }
-        const draft = deps.drafts.create(c.jid, c.text);
-        return done({ draftId: draft.id, jid: draft.jid, to: name ?? c.jid, text: draft.text });
+        const rcpt = await resolveRecipient(deps.db, c.jid, deps.sender.onWhatsApp?.bind(deps.sender));
+        if (!rcpt.ok) return fail(rcpt.error);
+        const draft = deps.drafts.create(rcpt.jid, c.text);
+        return done({ draftId: draft.id, jid: draft.jid, to: rcpt.to, firstContact: rcpt.firstContact, text: draft.text });
       }
 
       case "draft_document": {
@@ -125,18 +118,17 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
         if (!deps.connected()) {
           return fail("WhatsApp desconectado — o rascunho não pôde ser criado. Verifique o daemon.");
         }
-        const name = chatName(deps.db, c.jid);
-        if (name === undefined) {
-          return fail(`jid desconhecido: ${c.jid}. Use get_contact para achar o destinatário certo.`);
-        }
+        const rcpt = await resolveRecipient(deps.db, c.jid, deps.sender.onWhatsApp?.bind(deps.sender));
+        if (!rcpt.ok) return fail(rcpt.error);
         const frozen = await freezeDocument(c.path, c.fileName);
         if (!frozen.ok) return fail(frozen.error);
         const caption = typeof c.caption === "string" ? c.caption : "";
-        const draft = deps.drafts.createDocument(c.jid, frozen.doc, caption);
+        const draft = deps.drafts.createDocument(rcpt.jid, frozen.doc, caption);
         return done({
           draftId: draft.id,
           jid: draft.jid,
-          to: name ?? c.jid,
+          to: rcpt.to,
+          firstContact: rcpt.firstContact,
           path: frozen.doc.path,
           fileName: frozen.doc.fileName,
           size: formatBytes(frozen.doc.bytes),
@@ -166,9 +158,11 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
             fileName: draft.document.fileName,
             caption: draft.text || undefined,
           });
+          ensureChat(deps.db, draft.jid);
           return done({ sent: true, msgId: docId, jid: draft.jid });
         }
         const msgId = await deps.sender.sendText(draft.jid, draft.text);
+        ensureChat(deps.db, draft.jid);
         return done({ sent: true, msgId, jid: draft.jid });
       }
 
