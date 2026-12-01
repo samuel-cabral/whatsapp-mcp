@@ -1,6 +1,8 @@
 import makeWASocket, {
   DisconnectReason,
   downloadContentFromMessage,
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   getBinaryNodeChild,
   S_WHATSAPP_NET,
   useMultiFileAuthState,
@@ -54,6 +56,16 @@ export const FLUSH_CHECK_MS = 5_000;
 export const FLUSH_GRACE_MS = 30_000;
 
 /**
+ * Baileys answers `offline_preview` with ONE `offline_batch count=100` request
+ * (Socket/socket.js, CB:ib,,offline_preview) and never asks again. WhatsApp Web
+ * keeps asking until the server sends `ib,,offline`. With more than 100 pending
+ * notifications the server waits for the next request forever, and live messages
+ * queue behind that backlog: each reconnect then delivers exactly one batch and
+ * nothing else (2026-12-01, after 15h offline). So we keep asking ourselves.
+ */
+export const OFFLINE_PULL_MS = 10_000;
+
+/**
  * Why this is a decision and not just an upload: uploadPreKeys mints brand new
  * keypairs on every call (getNextPreKeys advances firstUnuploadedPreKeyId, so
  * nothing is ever reused) and they only leave the disk when a peer consumes one.
@@ -90,6 +102,8 @@ export async function createConnection(opts: {
   let backoffMs = 1_000;
   let flushTimer: NodeJS.Timeout | null = null;
   let bufferingSince: number | null = null;
+  let offlineDone = false;
+  let lastOfflinePull = 0;
 
   // Survives reconnects on purpose — see the note at makeWASocket.
   const msgRetryCounterCache = makeTtlCache(60 * 60_000);
@@ -198,9 +212,21 @@ export async function createConnection(opts: {
    * messages". Draining on a timer costs nothing when the node does arrive, because
    * by then there is nothing buffered.
    */
+  const pullOfflineBatch = (): void => {
+    if (!connected || offlineDone) return;
+    const now = Date.now();
+    if (now - lastOfflinePull < OFFLINE_PULL_MS) return;
+    lastOfflinePull = now;
+    sock
+      .sendNode({ tag: "ib", attrs: {}, content: [{ tag: "offline_batch", attrs: { count: "100" } }] })
+      .then(() => console.error("[whatsapp-daemon] offline pendente; pedi o próximo lote."))
+      .catch((err) => console.error(`[whatsapp-daemon] falha ao pedir lote offline: ${String(err)}`));
+  };
+
   const startFlushWatchdog = (): void => {
     stopFlushWatchdog();
     flushTimer = setInterval(() => {
+      pullOfflineBatch();
       const buffering = sock.ev.isBuffering();
       healthTracker.recordBuffering(buffering);
       void repairSessions();
@@ -221,9 +247,23 @@ export async function createConnection(opts: {
     flushTimer.unref();
   };
 
-  const start = (): void => {
+  const start = async (): Promise<void> => {
+    const liveVersion = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5_000) });
+    let version = liveVersion.version;
+    let versionSource = "bundled fallback";
+
+    if (liveVersion.isLatest) {
+      versionSource = "WhatsApp Web";
+    } else {
+      const baileysVersion = await fetchLatestBaileysVersion({ signal: AbortSignal.timeout(5_000) });
+      version = baileysVersion.version;
+      versionSource = baileysVersion.isLatest ? "Baileys repository" : "bundled fallback";
+    }
+
+    console.error(`[whatsapp-daemon] WhatsApp Web version ${version.join(".")} (${versionSource}).`);
     sock = makeWASocket({
       auth: state,
+      version,
       syncFullHistory: true,
       // Both caches must outlive the socket. Baileys builds a fresh NodeCache per
       // socket otherwise (messages-recv.js:19-23), so the retry counter resets to 1
@@ -244,8 +284,13 @@ export async function createConnection(opts: {
       if (u.qr) {
         (opts.onQr ?? ((qr: string) => qrcode.generate(qr, { small: true })))(u.qr);
       }
+      if (u.receivedPendingNotifications) {
+        offlineDone = true;
+        console.error("[whatsapp-daemon] fila offline esvaziada; recebendo ao vivo.");
+      }
       if (u.connection === "open") {
         connected = true;
+        lastOfflinePull = Date.now(); // Baileys just sent the first request itself
         backoffMs = 1_000;
         setMeta(db, "last_connected_at", String(Math.floor(Date.now() / 1000)));
         console.error("[whatsapp-daemon] conectado.");
@@ -254,6 +299,7 @@ export async function createConnection(opts: {
       }
       if (u.connection === "close") {
         connected = false;
+        offlineDone = false;
         healthTracker.recordDisconnect();
         stopFlushWatchdog();
         const status = (u.lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
@@ -263,7 +309,7 @@ export async function createConnection(opts: {
         }
         if (closing) return;
         console.error(`[whatsapp-daemon] desconectado (${status}); reconectando em ${backoffMs}ms.`);
-        setTimeout(start, backoffMs);
+        setTimeout(() => void start(), backoffMs);
         backoffMs = Math.min(backoffMs * 2, 60_000);
       }
     });
@@ -309,7 +355,7 @@ export async function createConnection(opts: {
     sock.ev.on("groups.update", (groups) => ingestGroupSubjects(db, groups ?? []));
   };
 
-  start();
+  await start();
 
   return {
     isConnected: () => connected,
