@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -90,6 +93,23 @@ describe("tools de escrita", () => {
     const client = await connectClient();
     await client.callTool({ name: "confirm_send", arguments: { draftId: "D1" } });
     expect(send).toHaveBeenCalledWith({ cmd: "confirm", draftId: "D1" });
+  });
+
+  it("draft_image está exposto, mostra a imagem e não confirma o envio", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wa-preview-"));
+    const path = join(dir, "foto.png");
+    writeFileSync(path, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    send.mockImplementation(async (cmd: any) => cmd.cmd === "draft_image"
+      ? { ok: true, result: { draftId: "IMG1", jid: IGOR, to: "Igor", path, size: "1 KB", bytes: 1024, mimetype: "image/png", caption: "Foto" } }
+      : { ok: false, error: "?" });
+    const client = await connectClient();
+    const result = await client.callTool({ name: "draft_image", arguments: { jid: IGOR, path, caption: "Foto" } });
+    rmSync(dir, { recursive: true, force: true });
+    const out = textOf(result);
+    expect(result.content[0].type).toBe("image");
+    expect(send).toHaveBeenCalledWith({ cmd: "draft_image", jid: IGOR, path, caption: "Foto" });
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ cmd: "confirm" }));
+    for (const piece of ["Igor", path, "Foto", "IMG1"]) expect(out).toContain(piece);
   });
 
   it("o schema de confirm_send não aceita texto", async () => {

@@ -398,6 +398,16 @@ export async function createConnection(opts: {
       return sent?.key?.id ?? "";
     },
 
+    async sendImage(jid: string, image: { buffer: Buffer; mimetype: string; caption?: string }): Promise<string> {
+      const sent = await sock.sendMessage(jid, {
+        image: image.buffer,
+        mimetype: image.mimetype,
+        caption: image.caption,
+      });
+      if (sent) ingestMessages(db, [sent]);
+      return sent?.key?.id ?? "";
+    },
+
     /**
      * Downloads one voice note from its stored descriptor.
      *

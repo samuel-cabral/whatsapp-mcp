@@ -15,6 +15,7 @@ let db: DB;
 let drafts: DraftStore;
 let sendText: ReturnType<typeof vi.fn>;
 let sendDocument: ReturnType<typeof vi.fn>;
+let sendImage: ReturnType<typeof vi.fn>;
 let deps: any;
 let dir: string;
 let now: number;
@@ -28,10 +29,11 @@ beforeEach(() => {
   drafts = new DraftStore(() => now);
   sendText = vi.fn(async () => "T1");
   sendDocument = vi.fn(async () => "DOC1");
+  sendImage = vi.fn(async () => "IMG1");
   deps = {
     db,
     drafts,
-    sender: { sendText, sendDocument, fetchOlder: vi.fn() },
+    sender: { sendText, sendDocument, sendImage, fetchOlder: vi.fn() },
     connected: () => true,
   };
 });
@@ -45,6 +47,34 @@ const file = (name: string, content: string | Buffer = "conteudo") => {
 };
 const draft = (path: string, extra: object = {}) =>
   handleCommand({ cmd: "draft_document", jid: IGOR, path, ...extra }, deps) as Promise<any>;
+const draftImage = (path: string, extra: object = {}) =>
+  handleCommand({ cmd: "draft_image", jid: IGOR, path, ...extra }, deps) as Promise<any>;
+
+describe("draft_image e confirm", () => {
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2]);
+
+  it("mostra a imagem sem enviar e confirma os bytes aprovados uma única vez", async () => {
+    const d = await draftImage(file("foto.png", png), { caption: "Olha isso" });
+    expect(d).toMatchObject({ ok: true, result: { to: "Igor", mimetype: "image/png", caption: "Olha isso" } });
+    expect(sendImage).not.toHaveBeenCalled();
+    const res = await handleCommand({ cmd: "confirm", draftId: d.result.draftId, jid: "outro", caption: "troca" }, deps);
+    expect(res).toMatchObject({ ok: true, result: { msgId: "IMG1", jid: IGOR } });
+    expect(sendImage).toHaveBeenCalledWith(IGOR, { buffer: png, mimetype: "image/png", caption: "Olha isso" });
+    expect((await handleCommand({ cmd: "confirm", draftId: d.result.draftId }, deps)).ok).toBe(false);
+    expect(sendImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("recusa conteúdo falso e alteração depois do rascunho", async () => {
+    expect((await draftImage(file("falsa.png", "não é png"))).ok).toBe(false);
+    const path = file("verdadeira.png", png);
+    const d = await draftImage(path);
+    expect(d.ok).toBe(true);
+    writeFileSync(path, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 9, 9, 9]));
+    const res = await handleCommand({ cmd: "confirm", draftId: d.result.draftId }, deps);
+    expect(res.ok).toBe(false);
+    expect(sendImage).not.toHaveBeenCalled();
+  });
+});
 
 describe("mimetypeFor", () => {
   it("infere pela extensão, sem diferenciar maiúsculas", () => {

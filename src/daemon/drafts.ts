@@ -10,6 +10,7 @@ export interface Draft {
   text: string;
   /** Presente só em rascunho de documento: o arquivo congelado. */
   document?: FrozenDocument;
+  image?: FrozenDocument;
   createdAt: number;
 }
 
@@ -33,6 +34,12 @@ export class DraftStore {
 
   createDocument(jid: string, document: FrozenDocument, caption: string): Draft {
     const draft: Draft = { id: randomUUID(), jid, text: caption, document, createdAt: this.now() };
+    this.drafts.set(draft.id, draft);
+    return draft;
+  }
+
+  createImage(jid: string, image: FrozenDocument, caption: string): Draft {
+    const draft: Draft = { id: randomUUID(), jid, text: caption, image, createdAt: this.now() };
     this.drafts.set(draft.id, draft);
     return draft;
   }

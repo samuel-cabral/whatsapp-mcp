@@ -205,7 +205,8 @@ identical from the outside and lead to opposite conclusions.
 | `backfill_chat` | write | pull older history, 50 messages a page |
 | `draft_message` | write | prepare a message — **does not send** |
 | `draft_document` | write | prepare a local file (PDF, docx...) with an optional caption — **does not send** |
-| `confirm_send` | write | send a prepared draft (text or document) — takes only a `draftId` |
+| `draft_image` | write | preview a local JPEG, PNG, GIF or WebP image with an optional caption — **does not send** |
+| `confirm_send` | write | send a prepared draft (text, document or image) — takes only a `draftId` |
 
 ## The two-step send
 
@@ -224,7 +225,12 @@ shows the resolved real path (realpath) next to the display name, refuses sensit
 only, 100 MB cap); if the file changed or vanished by `confirm_send`, nothing is sent. Drafts expire after 10 minutes
 and die with the daemon: it fails closed.
 
-**Recipients with no conversation yet.** `draft_message` and `draft_document` also accept
+`draft_image` uses the same path and hash checks, verifies the image signature, and
+limits images to 16 MB. It returns an inline preview up to 5 MB; for larger images,
+open the returned local path before approving. `confirm_send` sends the verified
+bytes as a WhatsApp image rather than a document.
+
+**Recipients with no conversation yet.** `draft_message`, `draft_document` and `draft_image` also accept
 a person you have never chatted 1:1 (only seen in groups, say): a known contact's
 `@s.whatsapp.net` or `@lid` jid, or a bare phone number with country code
 (`5585982117065`, `+55 85 98211-7065` or with `@s.whatsapp.net`). Before accepting it the

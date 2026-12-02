@@ -120,6 +120,7 @@ export type ControlCommand =
   | { cmd: "download_document"; jid: string; msgId: string }
   | { cmd: "react"; jid: string; msgId: string; emoji: string }
   | { cmd: "draft_document"; jid: string; path: string; caption?: string; fileName?: string }
+  | { cmd: "draft_image"; jid: string; path: string; caption?: string }
   | { cmd: "status" };
 
 export type ControlResponse =

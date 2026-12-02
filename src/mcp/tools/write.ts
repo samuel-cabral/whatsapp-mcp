@@ -53,11 +53,36 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
     },
   );
 
+  server.tool(
+    "draft_image",
+    "Prepara uma imagem local para envio como foto, com legenda opcional. NÃO envia. Mostre a imagem, o destinatário e a legenda ao usuário; só chame confirm_send após aprovação.",
+    {
+      jid: z.string(),
+      path: z.string().min(1).describe("caminho absoluto da imagem JPEG, PNG, GIF ou WebP"),
+      caption: z.string().optional(),
+    },
+    async (args) => {
+      const res = await ctx.client.send({ cmd: "draft_image", jid: args.jid, path: args.path, caption: args.caption });
+      if (!res.ok) return text(`Rascunho não criado: ${res.error}`);
+      const r = res.result as { to: string; path: string; size: string; bytes: number; mimetype: string; caption: string; draftId: string; firstContact?: boolean };
+      const summary = `Rascunho de imagem pronto (nada foi enviado).\n\nPara: ${r.to}\nImagem: ${r.path}\n` +
+        `Tamanho: ${r.size}\nTipo: ${r.mimetype}\nLegenda: ${r.caption || "(sem legenda)"}\n\n` +
+        `${FIRST_CONTACT(r)}draftId: ${r.draftId}\nExpira em 10 minutos. Confirme com confirm_send para enviar.`;
+      if (r.bytes > MAX_INLINE_BYTES) return text(summary);
+      try {
+        const data = (await readFile(r.path)).toString("base64");
+        return { content: [{ type: "image" as const, data, mimeType: r.mimetype }, { type: "text" as const, text: summary }] };
+      } catch {
+        return text(`${summary}\nPrévia indisponível; abra o caminho acima antes de aprovar.`);
+      }
+    },
+  );
+
   // Deliberately no text parameter: the daemon sends what it stored, so the
   // model cannot supply message content at send time.
   server.tool(
     "confirm_send",
-    "Envia um rascunho criado por draft_message ou draft_document. Só depois de o usuário ter visto o texto e aprovado.",
+    "Envia um rascunho criado por draft_message, draft_document ou draft_image. Só depois de o usuário ter visto o conteúdo e aprovado.",
     { draftId: z.string() },
     async ({ draftId }) => {
       const res = await ctx.client.send({ cmd: "confirm", draftId });

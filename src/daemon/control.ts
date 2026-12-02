@@ -6,7 +6,7 @@ import { resolveRecipient, type NumberLookup } from "./recipient.js";
 import { setMeta } from "./ingest.js";
 import { MAX_BACKFILL_PAGES, type BackfillOutcome } from "../shared/backfill-limits.js";
 import type { DraftStore } from "./drafts.js";
-import { formatBytes, freezeDocument, verifyFrozen } from "./documents.js";
+import { formatBytes, freezeDocument, freezeImage, verifyFrozen } from "./documents.js";
 import { resolveMsgId, saveDocument, saveImage, type DocumentFetcher, type ImageFetcher } from "./media.js";
 
 export interface Sender {
@@ -16,6 +16,7 @@ export interface Sender {
     jid: string,
     doc: { buffer: Buffer; mimetype: string; fileName: string; caption?: string },
   ): Promise<string>;
+  sendImage(jid: string, image: { buffer: Buffer; mimetype: string; caption?: string }): Promise<string>;
   fetchOlder(jid: string, pages: number): Promise<BackfillOutcome>;
   /** Optional so a transport without reactions still satisfies Sender. */
   sendReaction?(chatJid: string, key: ReactionKey, emoji: string): Promise<void>;
@@ -138,6 +139,25 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
         });
       }
 
+      case "draft_image": {
+        if (typeof c.jid !== "string" || typeof c.path !== "string" || c.path.trim() === "") {
+          return fail("draft_image exige jid e path");
+        }
+        if (c.caption !== undefined && typeof c.caption !== "string") return fail("caption deve ser texto");
+        if (!deps.connected()) return fail("WhatsApp desconectado — o rascunho não pôde ser criado. Verifique o daemon.");
+        const rcpt = await resolveRecipient(deps.db, c.jid, deps.sender.onWhatsApp?.bind(deps.sender));
+        if (!rcpt.ok) return fail(rcpt.error);
+        const frozen = await freezeImage(c.path);
+        if (!frozen.ok) return fail(frozen.error);
+        const caption = c.caption ?? "";
+        const draft = deps.drafts.createImage(rcpt.jid, frozen.image, caption);
+        return done({
+          draftId: draft.id, jid: draft.jid, to: rcpt.to, firstContact: rcpt.firstContact,
+          path: frozen.image.path, size: formatBytes(frozen.image.bytes), bytes: frozen.image.bytes,
+          mimetype: frozen.image.mimetype, caption,
+        });
+      }
+
       case "confirm": {
         if (typeof c.draftId !== "string") return fail("confirm exige draftId");
         // Check the connection BEFORE consuming the draft. take() is destructive, so
@@ -146,7 +166,16 @@ export async function handleCommand(cmd: unknown, deps: ControlDeps): Promise<Co
         if (!deps.connected()) return fail("WhatsApp desconectado — nada foi enviado.");
         const draft = deps.drafts.take(c.draftId);
         if (!draft) {
-          return fail("rascunho inexistente, já enviado ou vencido (10 min). Redija de novo com draft_message ou draft_document.");
+          return fail("rascunho inexistente, já enviado ou vencido (10 min). Redija de novo com draft_message, draft_document ou draft_image.");
+        }
+        if (draft.image) {
+          const checked = await verifyFrozen(draft.image);
+          if (!checked.ok) return fail(checked.error);
+          const imageId = await deps.sender.sendImage(draft.jid, {
+            buffer: checked.buffer, mimetype: draft.image.mimetype, caption: draft.text || undefined,
+          });
+          ensureChat(deps.db, draft.jid);
+          return done({ sent: true, msgId: imageId, jid: draft.jid });
         }
         if (draft.document) {
           // Recalcula na hora do envio: o arquivo pode ter mudado desde o rascunho.

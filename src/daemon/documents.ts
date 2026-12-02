@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, sep } from "node:path";
 
 /** Teto do arquivo que dá para mandar como documento. O WhatsApp aceita até ~100 MB. */
 export const MAX_DOCUMENT_BYTES = 100 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 
 const MIME_BY_EXT: Record<string, string> = {
   ".pdf": "application/pdf",
@@ -17,6 +18,8 @@ const MIME_BY_EXT: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
 };
 
 /**
@@ -111,6 +114,31 @@ export async function freezeDocument(
     ok: true,
     doc: { path: real, fileName: name, mimetype: mimetypeFor(real), bytes: buf.length, sha256: sha256(buf) },
   };
+}
+
+/** Use the document path and hash checks, then require actual image bytes. */
+export async function freezeImage(
+  path: string,
+): Promise<{ ok: true; image: FrozenDocument } | { ok: false; error: string }> {
+  const frozen = await freezeDocument(path);
+  if (!frozen.ok) return frozen;
+  const image = frozen.doc;
+  if (image.bytes > MAX_IMAGE_BYTES) {
+    return { ok: false, error: `imagem grande demais (${formatBytes(image.bytes)}); o limite é ${formatBytes(MAX_IMAGE_BYTES)}.` };
+  }
+  const checked = await verifyFrozen(image);
+  if (!checked.ok) return checked;
+  const buffer = checked.buffer;
+  const jpeg = buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+  const png = buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const gif = buffer.subarray(0, 6).toString("ascii") === "GIF87a" || buffer.subarray(0, 6).toString("ascii") === "GIF89a";
+  const webp = buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP";
+  const valid = (image.mimetype === "image/jpeg" && jpeg) ||
+    (image.mimetype === "image/png" && png) ||
+    (image.mimetype === "image/gif" && gif) ||
+    (image.mimetype === "image/webp" && webp);
+  if (!valid) return { ok: false, error: "arquivo não é uma imagem JPEG, PNG, GIF ou WebP válida para envio." };
+  return { ok: true, image };
 }
 
 /**
